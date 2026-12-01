@@ -1,0 +1,728 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>エフェクト工房</title>
+<meta name="description" content="言葉で頼むと、Claudeがその場でリアルタイムのエフェクトを書いて再生するサイト。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=JetBrains+Mono:wght@400;500&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap">
+<style>
+/* Layout: one wide stage is the hero. A single composer sits under it, with chips for presets, example requests and past results. */
+:root {
+  --ink: #06050c;
+  --deck: #0e0c19;
+  --deck-2: #161326;
+  --line: #2a2542;
+  --text: #eeeaf9;
+  --mute: #9a94b8;
+  --accent: #9d8cff;
+  --accent-ink: #0b0818;
+  --warn: #ffb08a;
+  --bad: #ff8a9a;
+  --ok: #86ebb8;
+  --display: "Dela Gothic One", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+  --body: "Zen Kaku Gothic New", "Hiragino Sans", "Yu Gothic", "Meiryo", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  background: var(--ink);
+  color: var(--text);
+  font-family: var(--body);
+  font-size: 15px;
+  line-height: 1.65;
+  padding-block: 8px 40px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 1180px; margin: 0 auto; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 24px; padding-block: 14px 14px; }
+.brand { display: flex; align-items: center; gap: 10px; font-family: var(--display); font-size: 22px; letter-spacing: .02em; }
+.brand svg { width: 22px; height: 22px; flex: none; }
+.tag { margin: 0; color: var(--mute); font-size: 14px; }
+
+.stage-wrap { position: relative; width: 100%; aspect-ratio: 16 / 9; max-height: 74vh; background: #000; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.stage-wrap:fullscreen { max-height: none; aspect-ratio: auto; border: 0; border-radius: 0; }
+#stage { position: absolute; inset: 0; }
+#stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: #000; }
+.hud-top { position: absolute; left: 12px; top: 12px; right: 12px; display: flex; align-items: center; gap: 8px; pointer-events: none; min-width: 0; }
+.kind { flex: none; font-family: var(--mono); font-size: 11px; letter-spacing: .08em; color: var(--accent-ink); background: var(--accent); border-radius: 4px; padding: 2px 7px; }
+.name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text); background: rgba(8, 6, 18, .55); backdrop-filter: blur(6px); border-radius: 6px; padding: 2px 9px; }
+.hud-bottom { position: absolute; right: 12px; bottom: 12px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.stage-wrap.busy::after { content: ""; position: absolute; left: 0; top: 0; height: 2px; width: 35%; background: linear-gradient(90deg, transparent, var(--accent), transparent); animation: sweep 1.4s linear infinite; }
+@keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+
+.btn { font: inherit; font-size: 14px; cursor: pointer; border-radius: 9px; padding: 8px 14px; border: 1px solid transparent; color: var(--text); }
+.btn:focus-visible, .chip:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.btn.ghost { background: rgba(10, 8, 22, .62); backdrop-filter: blur(8px); border-color: rgba(255, 255, 255, .16); font-size: 13px; padding: 7px 12px; }
+.btn.ghost:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); color: var(--accent-ink); font-weight: 700; padding: 11px 26px; font-size: 15px; }
+.btn.primary:hover:not(:disabled) { filter: brightness(1.1); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.composer .btn.ghost { background: var(--deck-2); border-color: var(--line); backdrop-filter: none; padding: 11px 18px; font-size: 14px; }
+
+.err { margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; border: 1px solid #5a2a3a; background: #1c0e17; border-radius: 12px; padding: 12px 14px; }
+.err p { margin: 0; flex: 1 1 280px; min-width: 0; color: var(--bad); font-size: 14px; overflow-wrap: anywhere; }
+.err .btn { background: var(--deck-2); border-color: var(--line); }
+
+.composer { margin-top: 16px; background: var(--deck); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+.lbl { display: block; font-size: 13px; color: var(--mute); margin-bottom: 8px; }
+textarea { width: 100%; min-height: 84px; resize: vertical; background: var(--ink); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font: inherit; font-size: 16px; line-height: 1.6; }
+textarea::placeholder { color: #6c6689; }
+textarea[readonly] { opacity: .65; }
+.row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin-top: 12px; }
+.opts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; min-width: 0; }
+.acts { display: flex; gap: 10px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 3px; background: var(--ink); }
+.seg label { position: relative; cursor: pointer; }
+.seg input { position: absolute; opacity: 0; inset: 0; cursor: pointer; }
+.seg span { display: block; padding: 4px 14px; border-radius: 999px; font-size: 13px; color: var(--mute); }
+.seg input:checked + span { background: var(--deck-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--accent); }
+.seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chk { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--mute); cursor: pointer; }
+.chk input { accent-color: var(--accent); width: 16px; height: 16px; }
+.chk input:disabled + span { opacity: .5; }
+
+.feed { margin-top: 12px; border: 1px dashed var(--line); border-radius: 10px; padding: 10px 12px; background: var(--ink); }
+.feed p { margin: 0 0 6px; font-size: 13px; color: var(--accent); }
+.feed pre { margin: 0; font-family: var(--mono); font-size: 12px; line-height: 1.55; color: var(--mute); max-height: 112px; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
+.status { margin: 10px 0 0; min-height: 1.6em; font-size: 14px; color: var(--mute); }
+.status[data-tone="ok"] { color: var(--ok); }
+.status[data-tone="warn"] { color: var(--warn); }
+.status[data-tone="err"] { color: var(--bad); }
+.note { margin: 16px 0 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--deck); color: var(--mute); font-size: 14px; }
+
+.rows { display: grid; gap: 18px; margin-top: 22px; }
+.rows h2 { margin: 0 0 8px; font-size: 12px; font-weight: 500; letter-spacing: .14em; color: var(--mute); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { font: inherit; font-size: 13px; cursor: pointer; color: var(--text); background: var(--deck-2); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip:hover { border-color: var(--accent); }
+.chip[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+footer { margin-top: 30px; color: #6f6990; font-size: 12px; }
+
+@media (max-width: 640px) {
+  .stage-wrap { aspect-ratio: 4 / 5; max-height: 70vh; }
+  .brand { font-size: 19px; }
+  .acts { width: 100%; }
+  .acts .btn { flex: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stage-wrap.busy::after { animation: none; width: 100%; opacity: .5; }
+}
+
+.keybox { margin-bottom: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--ink); padding: 0 14px; }
+.keybox summary { cursor: pointer; padding: 10px 0; font-size: 14px; color: var(--text); }
+.keybox summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.kstate { margin-left: 8px; font-size: 12px; color: var(--warn); }
+.kstate[data-on="1"] { color: var(--ok); }
+.keyrow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.keyrow input[type="password"] { flex: 1 1 260px; min-width: 0; background: var(--deck); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; font: 14px var(--mono); }
+.keyrow input[type="password"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.keyrow .btn.ghost { padding: 8px 14px; }
+.keynote { margin: 10px 0 12px; font-size: 12px; line-height: 1.7; color: var(--mute); }
+.keynote a { color: var(--accent); margin-left: 6px; }
+</style>
+
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 L14 10 L22 12 L14 14 L12 22 L10 14 L2 12 L10 10 Z" fill="#9d8cff"/></svg>
+      <span>エフェクト工房</span>
+    </div>
+    <p class="tag">言葉で頼むと、その場でエフェクトを描きます。</p>
+  </header>
+
+  <section class="stage-wrap" id="stageWrap" aria-label="エフェクトのステージ">
+    <div id="stage"></div>
+    <div class="hud-top"><span id="fxKind" class="kind">プリセット</span><span id="fxName" class="name"></span></div>
+    <div class="hud-bottom">
+      <button class="btn ghost" id="replay" type="button">最初から再生</button>
+      <button class="btn ghost" id="save" type="button">HTMLで保存</button>
+      <button class="btn ghost" id="fs" type="button">全画面</button>
+    </div>
+  </section>
+
+  <div class="err" id="errBox" role="alert" hidden>
+    <p id="errMsg"></p>
+    <button class="btn" id="fix" type="button" hidden>エラーを直して作り直す</button>
+  </div>
+
+  <section class="composer" id="composer">
+    <details class="keybox" id="keyBox">
+      <summary>Claude APIキー <span class="kstate" id="keyState"></span></summary>
+      <div class="keyrow">
+        <input id="apikey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-..." aria-label="Claude APIキー">
+        <label class="chk"><input type="checkbox" id="remember"><span>このブラウザに保存する</span></label>
+        <button class="btn ghost" id="clearKey" type="button">消す</button>
+      </div>
+      <p class="keynote">キーはこのブラウザから api.anthropic.com にだけ送られ、サーバーには置かれません。自分専用のキーを使い、共有のパソコンでは保存しないでください。生成のたびにAPI料金がかかります。<a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">キーを作る</a></p>
+    </details>
+    <label class="lbl" for="prompt">どんなエフェクトにしますか</label>
+    <textarea id="prompt" rows="3" placeholder="例: 雨の降る夜のネオン街に、青とマゼンタの雷が走る。クリックすると落雷。"></textarea>
+    <div class="row">
+      <div class="opts">
+        <div class="seg" role="radiogroup" aria-label="仕上がりの品質">
+          <label><input type="radio" name="tier" value="default" checked><span>標準</span></label>
+          <label><input type="radio" name="tier" value="complex"><span>じっくり(高品質)</span></label>
+        </div>
+        <label class="chk"><input type="checkbox" id="refine" disabled><span>今のエフェクトを手直しする</span></label>
+      </div>
+      <div class="acts">
+        <button class="btn ghost" id="stop" type="button" hidden>止める</button>
+        <button class="btn primary" id="go" type="button" disabled>生成する</button>
+      </div>
+    </div>
+    <div class="feed" id="feed" hidden>
+      <p id="feedHead"></p>
+      <pre id="feedCode"></pre>
+    </div>
+    <p class="status" id="status" role="status" aria-live="polite">標準は30秒前後、高品質は1分ほどかかることがあります。Ctrl / Cmd + Enter でも送れます。</p>
+  </section>
+
+  <div class="rows">
+    <div>
+      <h2>すぐ見る</h2>
+      <div class="chips" id="presets"></div>
+    </div>
+    <div id="exampleBox">
+      <h2>頼み方の例</h2>
+      <div class="chips" id="examples"></div>
+    </div>
+    <div id="histBox" hidden>
+      <h2>つくったもの</h2>
+      <div class="chips" id="history"></div>
+    </div>
+  </div>
+
+  <footer>生成したコードは、外部に触れないよう隔離した枠の中で動きます。</footer>
+</div>
+
+<script>
+(() => {
+'use strict';
+/* ===== Settings you may want to change ===== */
+const MODELS = { default: 'claude-sonnet-5-5', complex: 'claude-opus-5-5' };
+const MAX_TOKENS = 16000;
+const API_URL = 'https://api.anthropic.com/v1/messages';
+const KEY_STORE = 'effect-atelier-api-key';
+
+const $ = id => document.getElementById(id);
+const stageEl = $('stage'), wrap = $('stageWrap'), nameEl = $('fxName'), kindEl = $('fxKind');
+const promptEl = $('prompt'), goBtn = $('go'), stopBtn = $('stop'), refineEl = $('refine'), statusEl = $('status');
+const feedEl = $('feed'), feedHead = $('feedHead'), feedCode = $('feedCode');
+const errBox = $('errBox'), errMsg = $('errMsg'), fixBtn = $('fix');
+const replayBtn = $('replay'), fsBtn = $('fs'), saveBtn = $('save');
+const presetRow = $('presets'), exampleRow = $('examples'), histRow = $('history'), histBox = $('histBox');
+const keyBox = $('keyBox'), keyEl = $('apikey'), keyState = $('keyState'), rememberEl = $('remember'), clearKeyBtn = $('clearKey');
+
+let current = null, frame = null, ctl = null, lastError = '', apiKey = '';
+const history = [];
+const FENCE = '`'.repeat(3);
+
+/* ---------- Built-in effects: function(canvas, raf) ---------- */
+
+function aurora(canvas, raf) {
+  const gl = canvas.getContext('webgl', { antialias: false, alpha: false });
+  if (!gl) throw new Error('このブラウザではWebGLが使えません');
+  const FS = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform vec2 R; uniform float T; uniform vec2 M;
+float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+  return mix(mix(h(i),h(i+vec2(1.,0.)),f.x),mix(h(i+vec2(0.,1.)),h(i+vec2(1.,1.)),f.x),f.y);}
+float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<5;i++){v+=a*n(p);p=p*2.03+vec2(1.7,9.2);a*=.5;}return v;}
+void main(){
+  vec2 uv=gl_FragCoord.xy/R;
+  vec2 p=(gl_FragCoord.xy-.5*R)/R.y;
+  vec3 col=mix(vec3(.012,.016,.05),vec3(.015,.06,.11),smoothstep(0.,1.,uv.y));
+  col+=vec3(0.,.035,.05)*exp(-pow(uv.y*4.,2.));
+  vec2 cell=floor(gl_FragCoord.xy/max(1.,R.y/330.));
+  float s=step(.9972,h(cell))*(.45+.55*sin(T*2.+h(cell)*60.));
+  col+=s*vec3(.8,.9,1.)*smoothstep(.15,.7,uv.y);
+  for(int i=0;i<4;i++){
+    float fi=float(i);
+    float x=p.x*1.1+fi*.43+(M.x-.5)*.35;
+    float w=fbm(vec2(x*1.1+T*.04*(1.+fi*.35),fi*3.7+T*.06));
+    float y=p.y-.12-.06*fi+.16*sin(x*2.1+T*.18+fi*1.7)-.28*w;
+    float band=exp(-pow(y*3.4,2.));
+    float rays=.55+.9*(n(vec2(x*24.+fi*7.,T*.25))*.6+n(vec2(x*61.,fi*3.+T*.1))*.4);
+    float fall=1.-smoothstep(-.15,.5,y);
+    vec3 c=mix(vec3(.08,1.,.52),vec3(.62,.22,1.),clamp(.15+fi*.28+y*1.2+(M.y-.5)*.4,0.,1.));
+    col+=c*(band*.9+exp(-pow(y*1.1,2.))*.12)*rays*fall*(.62-fi*.1);
+  }
+  vec2 q=uv-.5;
+  col=1.-exp(-col*1.7);
+  col*=1.-.55*dot(q,q);
+  gl_FragColor=vec4(pow(col,vec3(.92)),1.);
+}`;
+  const sh = (t, src) => {
+    const o = gl.createShader(t); gl.shaderSource(o, src); gl.compileShader(o);
+    if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o));
+    return o;
+  };
+  const pr = gl.createProgram();
+  gl.attachShader(pr, sh(gl.VERTEX_SHADER, 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}'));
+  gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS));
+  gl.linkProgram(pr); gl.useProgram(pr);
+  const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  const uR = gl.getUniformLocation(pr, 'R'), uT = gl.getUniformLocation(pr, 'T'), uM = gl.getUniformLocation(pr, 'M');
+  let mx = .5, my = .5, tx = .5, ty = .5;
+  canvas.addEventListener('pointermove', e => {
+    const r = canvas.getBoundingClientRect();
+    tx = (e.clientX - r.left) / r.width; ty = 1 - (e.clientY - r.top) / r.height;
+  });
+  const t0 = performance.now();
+  (function frame() {
+    mx += (tx - mx) * .05; my += (ty - my) * .05;
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.uniform2f(uR, canvas.width, canvas.height);
+    gl.uniform1f(uT, (performance.now() - t0) / 1000);
+    gl.uniform2f(uM, mx, my);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    raf(frame);
+  })();
+}
+
+function fireworks(canvas, raf) {
+  const ctx = canvas.getContext('2d');
+  const rockets = [], sparks = [], flashes = [];
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const scale = () => canvas.height / 720;
+  let last = performance.now(), nextAt = performance.now() + 700;
+  const point = e => {
+    const r = canvas.getBoundingClientRect();
+    return [(e.clientX - r.left) * canvas.width / r.width, (e.clientY - r.top) * canvas.height / r.height];
+  };
+  function launch(tx, ty) {
+    const W = canvas.width, H = canvas.height;
+    const x = tx != null ? W * rnd(.35, .65) + (tx - W / 2) * .3 : W * rnd(.18, .82);
+    rockets.push({ x, y: H + 8, tx: tx != null ? tx : x + rnd(-.06, .06) * W, ty: ty != null ? ty : H * rnd(.14, .42), sp: H * rnd(1.0, 1.25), hue: rnd(0, 360) });
+  }
+  function burst(x, y, hue) {
+    const s = scale(), shape = ['sphere', 'ring', 'heart', 'double'][Math.floor(Math.random() * 4)];
+    const n = shape === 'heart' ? 120 : 190;
+    for (let i = 0; i < n; i++) {
+      let vx, vy;
+      const a = Math.random() * Math.PI * 2;
+      if (shape === 'sphere') { const v = (.25 + .75 * Math.sqrt(Math.random())) * 380 * s; vx = Math.cos(a) * v; vy = Math.sin(a) * v; }
+      else if (shape === 'ring') { const v = 360 * s * (.96 + Math.random() * .08); vx = Math.cos(a) * v; vy = Math.sin(a) * v; }
+      else if (shape === 'double') { const v = (i % 2 ? 190 : 380) * s * (.97 + Math.random() * .06); vx = Math.cos(a) * v; vy = Math.sin(a) * v; }
+      else { const t = i / n * Math.PI * 2, k = 19 * s; vx = 16 * Math.pow(Math.sin(t), 3) * k; vy = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) * k; }
+      sparks.push({ x, y, vx, vy, life: 0, max: rnd(1.3, 2.3), hue: (hue + rnd(-18, 18) + (shape === 'double' && i % 2 ? 150 : 0) + 360) % 360, size: rnd(1.2, 2.4) });
+    }
+    flashes.push({ x, y, hue, a: 1 });
+  }
+  function frame(now) {
+    const W = canvas.width, H = canvas.height, s = scale();
+    const dt = Math.min(.05, (now - last) / 1000 || .016); last = now;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = 'rgba(3,3,10,' + (1 - Math.exp(-dt * 6.5)).toFixed(3) + ')';
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'lighter';
+    if (now > nextAt) { launch(); nextAt = now + rnd(450, 1250); }
+    for (let i = rockets.length - 1; i >= 0; i--) {
+      const r = rockets[i], dx = r.tx - r.x, dy = r.ty - r.y, d = Math.hypot(dx, dy);
+      if (d < 10 * s) { burst(r.tx, r.ty, r.hue); rockets.splice(i, 1); continue; }
+      const step = Math.min(d, r.sp * dt * (.35 + d / H));
+      r.x += dx / d * step; r.y += dy / d * step;
+      sparks.push({ x: r.x, y: r.y, vx: rnd(-20, 20) * s, vy: rnd(10, 40) * s, life: 0, max: rnd(.3, .6), hue: r.hue, size: 1.2, trail: 1 });
+      ctx.fillStyle = 'hsl(' + r.hue + ',100%,85%)';
+      ctx.beginPath(); ctx.arc(r.x, r.y, 2.2 * s, 0, 6.283); ctx.fill();
+    }
+    for (let i = sparks.length - 1; i >= 0; i--) {
+      const p = sparks[i];
+      p.life += dt;
+      if (p.life >= p.max) { sparks.splice(i, 1); continue; }
+      const drag = Math.exp(-(p.trail ? 3 : 1.7) * dt);
+      p.vx *= drag; p.vy = p.vy * drag + (p.trail ? 0 : 210 * s) * dt;
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      const k = 1 - p.life / p.max, tw = p.trail ? 1 : (.65 + .35 * Math.sin(p.life * 40 + i));
+      const a = Math.pow(k, 1.4) * tw;
+      ctx.fillStyle = 'hsla(' + p.hue + ',100%,' + (55 + k * 30) + '%,' + (a * .22).toFixed(3) + ')';
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.size * s * 4.2, 0, 6.283); ctx.fill();
+      ctx.fillStyle = 'hsla(' + p.hue + ',100%,' + (70 + k * 25) + '%,' + a.toFixed(3) + ')';
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.size * s * (p.trail ? .8 : 1.1), 0, 6.283); ctx.fill();
+    }
+    for (let i = flashes.length - 1; i >= 0; i--) {
+      const f = flashes[i];
+      f.a -= dt * 3.2;
+      if (f.a <= 0) { flashes.splice(i, 1); continue; }
+      const R = 380 * s, g = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, R);
+      g.addColorStop(0, 'hsla(' + f.hue + ',100%,70%,' + (f.a * .35).toFixed(3) + ')');
+      g.addColorStop(1, 'hsla(' + f.hue + ',100%,50%,0)');
+      ctx.fillStyle = g; ctx.fillRect(f.x - R, f.y - R, R * 2, R * 2);
+    }
+    raf(frame);
+  }
+  ctx.fillStyle = '#03030a'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  burst(canvas.width * .34, canvas.height * .34, 200);
+  burst(canvas.width * .68, canvas.height * .28, 330);
+  canvas.addEventListener('pointerdown', e => { const q = point(e); launch(q[0], q[1]); });
+  raf(frame);
+}
+
+function warp(canvas, raf) {
+  const ctx = canvas.getContext('2d');
+  const N = 1100, stars = [];
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const reset = (s, z) => { s.x = rnd(-1, 1) * 1.6; s.y = rnd(-1, 1) * 1.6; s.z = z; s.h = rnd(0, 70); return s; };
+  for (let i = 0; i < N; i++) stars.push(reset({}, Math.random()));
+  let ox = 0, oy = 0, tx = 0, ty = 0, boost = 0, down = false, last = performance.now();
+  canvas.addEventListener('pointermove', e => {
+    const r = canvas.getBoundingClientRect();
+    tx = ((e.clientX - r.left) / r.width - .5) * .9; ty = ((e.clientY - r.top) / r.height - .5) * .9;
+  });
+  canvas.addEventListener('pointerdown', () => { down = true; });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => canvas.addEventListener(ev, () => { down = false; }));
+  function frame(now) {
+    const W = canvas.width, H = canvas.height, f = Math.min(W, H) * .35;
+    const dt = Math.min(.05, (now - last) / 1000 || .016); last = now;
+    ox += (tx - ox) * Math.min(1, dt * 3); oy += (ty - oy) * Math.min(1, dt * 3);
+    boost += ((down ? 1 : 0) - boost) * Math.min(1, dt * 2.5);
+    const speed = .28 + boost * 1.5;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = 'rgba(4,3,14,' + (.3 - boost * .12).toFixed(2) + ')';
+    ctx.fillRect(0, 0, W, H);
+    const cx = W / 2 + ox * W * .35, cy = H / 2 + oy * H * .35;
+    ctx.globalCompositeOperation = 'lighter';
+    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.min(W, H) * .5);
+    g.addColorStop(0, 'hsla(' + ((now * .02) % 360 + 200) + ',90%,60%,' + (.10 + boost * .12).toFixed(3) + ')');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    const hue = (now * .012) % 360;
+    ctx.lineCap = 'round';
+    for (const s of stars) {
+      const pz = Math.min(s.z + speed * dt * (1.5 + boost * 5), 1.3);
+      s.z -= speed * dt;
+      if (s.z <= .02) { reset(s, 1); continue; }
+      const k = 1 - s.z;
+      const x0 = cx + s.x / pz * f, y0 = cy + s.y / pz * f, x1 = cx + s.x / s.z * f, y1 = cy + s.y / s.z * f;
+      if (x1 < -50 || x1 > W + 50 || y1 < -50 || y1 > H + 50) { reset(s, 1); continue; }
+      ctx.strokeStyle = 'hsla(' + ((hue + s.h + k * 80) % 360) + ',90%,' + (55 + k * 30) + '%,' + Math.min(1, k * 1.4).toFixed(2) + ')';
+      ctx.lineWidth = (.6 + k * k * 3.2) * H / 720;
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    }
+    raf(frame);
+  }
+  raf(frame);
+}
+
+const PRESETS = [
+  { key: 'aurora', name: 'オーロラ', fn: aurora },
+  { key: 'fireworks', name: '花火', fn: fireworks },
+  { key: 'warp', name: 'ワープ', fn: warp },
+];
+const EXAMPLES = [
+  ['雷鳴と稲光', '雷鳴とともに夜空が裂け、稲光が枝分かれして走る。光った瞬間に雲が青白く浮かび上がる。'],
+  ['桜吹雪', '桜吹雪が風に舞い、花びらが逆光で透けて光る。マウスの動きで風向きが変わる。'],
+  ['グリッチ', 'サイバーパンクなグリッチと走査線。ネオンのHUDが乱れて、時々フレームが割れる。'],
+  ['水中の光', '水中のコースティクス。ゆらぐ光の網と、ゆっくり昇る泡。深い青と翡翠色。'],
+  ['溶岩の球体', '溶岩のように脈動する球体から火花が散る。クリックで爆ぜて、また再生する。'],
+  ['銀河の渦', '銀河の星々がマウスに引き寄せられて渦を巻く。中心は白く、外側は紫と青。'],
+];
+
+
+
+/* ---------- Sandboxed runner ----------
+   Every effect (built-in or generated) runs inside an iframe with sandbox="allow-scripts"
+   and no same-origin access, so generated code can never read the API key or the page. */
+
+function buildDoc(src, name) {
+  const safe = String(src).replace(/<\/script/gi, '<\\/script');
+  const open = '<scr' + 'ipt>', close = '<\/scr' + 'ipt>';
+  return '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<title>' + String(name).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])) + '</title>' +
+    '<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}canvas{display:block;width:100vw;height:100vh;touch-action:none}</style>' +
+    '</head><body><canvas id="c"></canvas>' +
+    open + 'window.__fxReport=function(m){try{parent.postMessage({fx:"error",msg:String(m)},"*")}catch(e){}};' +
+    'addEventListener("error",function(e){window.__fxReport(e.message||"error")});' +
+    'addEventListener("unhandledrejection",function(e){window.__fxReport(e.reason&&e.reason.message||e.reason)});' + close +
+    open + 'window.__fx=' + safe + ';' + close +
+    open + '(function(){if(typeof window.__fx!=="function")return;var canvas=document.getElementById("c");' +
+    'function fit(){var d=Math.min(devicePixelRatio||1,1.5);var w=Math.max(2,Math.round(innerWidth*d)),h=Math.max(2,Math.round(innerHeight*d));if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}}' +
+    'fit();addEventListener("resize",fit);' +
+    'function raf(cb){return requestAnimationFrame(function(t){try{cb(t)}catch(e){window.__fxReport(e&&e.message||e)}})}' +
+    'function caf(i){cancelAnimationFrame(i)}' +
+    'try{window.__fx(canvas,raf,caf)}catch(e){window.__fxReport(e&&e.message||e)}})();' + close +
+    '</body></html>';
+}
+
+function setStatus(msg, tone) { statusEl.textContent = msg; statusEl.dataset.tone = tone || ''; }
+function showErr(msg, canFix) { errMsg.textContent = msg; fixBtn.hidden = !canFix; errBox.hidden = false; }
+function clearErr() { errBox.hidden = true; }
+
+function stopFrame() { if (frame) { frame.remove(); frame = null; } }
+
+function run(fx) {
+  stopFrame(); clearErr();
+  const f = document.createElement('iframe');
+  f.setAttribute('sandbox', 'allow-scripts');
+  f.setAttribute('title', fx.name);
+  f.srcdoc = buildDoc(fx.src, fx.name);
+  stageEl.appendChild(f);
+  frame = f;
+  current = fx;
+  nameEl.textContent = fx.name;
+  kindEl.textContent = fx.kind === 'gen' ? '生成' : 'プリセット';
+  presetRow.querySelectorAll('.chip').forEach(b => b.setAttribute('aria-pressed', String(fx.kind === 'preset' && b.dataset.key === fx.key)));
+  syncRefine();
+}
+
+window.addEventListener('message', e => {
+  if (!frame || e.source !== frame.contentWindow || !e.data || e.data.fx !== 'error') return;
+  lastError = String(e.data.msg || 'unknown error').slice(0, 400);
+  showErr('エフェクトの実行中にエラーが出ました: ' + lastError, !!(current && current.kind === 'gen'));
+});
+
+function syncRefine() {
+  const ok = !!(current && current.kind === 'gen') && !ctl;
+  refineEl.disabled = !ok;
+  if (!ok) refineEl.checked = false;
+  updatePlaceholder();
+}
+function updatePlaceholder() {
+  promptEl.placeholder = refineEl.checked
+    ? '例: もっと派手に。色を赤とオレンジに寄せて、粒を増やす。'
+    : '例: 雨の降る夜のネオン街に、青とマゼンタの雷が走る。クリックすると落雷。';
+}
+
+/* ---------- Claude (Anthropic Messages API, called straight from the browser) ---------- */
+
+const CONTRACT = [
+  'You write one self-contained real-time visual effect for a web page.',
+  '',
+  'Return ONLY one fenced code block (' + FENCE + 'js ... ' + FENCE + ') holding the BODY of a JavaScript function with the signature function(canvas, raf, caf). No text before or after the block.',
+  '',
+  'Environment',
+  '- canvas: an empty <canvas> that already fills the stage and is sized for the screen. Get ONE context from it ("2d" or "webgl"; use WebGL when it clearly gives a better result, and fall back to 2d if getContext returns null).',
+  '- raf(cb) / caf(id): use these instead of requestAnimationFrame / cancelAnimationFrame. All animation runs from raf. Never use setInterval and never loop with setTimeout.',
+  '- The canvas size can change at any time. Read canvas.width and canvas.height at the start of every frame and derive every size from them (scale by canvas.height / 720 so it looks the same on any screen). Never cache them. Set 2D state (composite mode, styles) inside each frame because a resize resets it.',
+  '- Time: use the timestamp passed to your raf callback or performance.now(), with dt clamped to 0.05 seconds.',
+  '- Input: add pointer listeners to canvas only (pointermove, pointerdown, pointerup). Convert coordinates with canvas.getBoundingClientRect() and the canvas.width / rect.width ratio. The effect must also look great with no input.',
+  '- Self-contained: no external files, fonts, images, network, storage, imports, eval, or DOM outside the canvas.',
+  '',
+  'Quality bar (this is the point)',
+  '- Make it look expensive and art-directed: a deliberate 3-5 colour palette, depth through layers (background, mid, foreground, particles), additive blending ("lighter") for light, soft glow (radial gradients or a blurred offscreen buffer), motion trails through translucent fades, easing curves, secondary motion, and subtle parallax or camera shake where it fits.',
+  '- The very first frame must already look good, and the effect must keep evolving forever (self-retriggering, looping or continuous). No static end state.',
+  '- Keep it smooth: aim for 60fps, cap particle counts (under about 3000), reuse objects, avoid per-frame allocation storms.',
+  '- Add one tasteful pointer interaction that fits the theme (attract, burst, ripple, steer).',
+  '- Up to about 300 lines of clean code. Short comments only.',
+].join('\n');
+
+function buildInput(mode, text) {
+  if (mode === 'refine') {
+    return CONTRACT + '\n\nHere is the current effect code:\n' + FENCE + 'js\n' + current.code + '\n' + FENCE +
+      '\n\nChange it according to this request (written in Japanese by the user), keep what already works, and return the full updated function body:\n' + text;
+  }
+  if (mode === 'fix') {
+    return CONTRACT + '\n\nThis effect code fails when it runs:\n' + FENCE + 'js\n' + current.code + '\n' + FENCE +
+      '\n\nError: ' + lastError + '\n\nFix the bug, keep the look and behaviour, and return the full corrected function body.';
+  }
+  return CONTRACT + '\n\nThe effect the user asked for (written in Japanese):\n' + text;
+}
+
+function extractCode(text) {
+  const closed = text.match(/```(?:js|javascript)?[ \t]*\n([\s\S]*?)```/);
+  if (closed) return closed[1].trim();
+  const open = text.match(/```(?:js|javascript)?[ \t]*\n([\s\S]*)$/);
+  return open ? open[1].trim() : '';
+}
+
+async function callClaude(input, { model, signal, onText }) {
+  let res;
+  try {
+    res = await fetch(API_URL, {
+      method: 'POST', signal,
+      headers: {
+        'content-type': 'application/json',
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true',
+      },
+      body: JSON.stringify({ model, max_tokens: MAX_TOKENS, stream: true, messages: [{ role: 'user', content: input }] }),
+    });
+  } catch (e) {
+    if (e && e.name === 'AbortError') throw { code: 'cancelled' };
+    throw { code: 'network', message: String((e && e.message) || e) };
+  }
+  if (!res.ok) {
+    let detail = '';
+    try { const j = await res.json(); detail = (j && j.error && j.error.message) || ''; } catch (_) { /* ignore */ }
+    const code = res.status === 401 || res.status === 403 ? 'bad_key' : res.status === 429 ? 'rate_limited' : res.status === 404 ? 'bad_model' : res.status === 400 ? 'bad_request' : 'upstream_error';
+    throw { code, message: detail };
+  }
+  const reader = res.body.getReader(), dec = new TextDecoder();
+  let buf = '', text = '', truncated = false;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n\n')) >= 0) {
+        const block = buf.slice(0, i); buf = buf.slice(i + 2);
+        const line = block.split('\n').find(l => l.startsWith('data:'));
+        if (!line) continue;
+        let ev; try { ev = JSON.parse(line.slice(5)); } catch (_) { continue; }
+        if (ev.type === 'content_block_delta' && ev.delta && ev.delta.type === 'text_delta') { text += ev.delta.text; onText(text); }
+        else if (ev.type === 'message_delta' && ev.delta && ev.delta.stop_reason === 'max_tokens') truncated = true;
+        else if (ev.type === 'error') throw { code: 'upstream_error', message: (ev.error && ev.error.message) || '' };
+      }
+    }
+  } catch (e) {
+    if (e && e.name === 'AbortError') throw { code: 'cancelled' };
+    if (e && e.code) throw e;
+    throw { code: 'network', message: String((e && e.message) || e) };
+  }
+  if (!text.trim()) throw { code: 'empty' };
+  return { text, truncated };
+}
+
+const ERR_COPY = {
+  bad_key: 'APIキーが正しくないか、権限がありません。キーを確認してください。',
+  rate_limited: '利用上限に達したか、短時間に頼みすぎました。少し待ってからもう一度押してください。',
+  bad_model: 'モデル名が見つかりません。index.html 先頭の MODELS を、使えるモデルに書き換えてください。',
+  bad_request: 'リクエストが受け付けられませんでした。依頼を短くするか、残高を確認してください。',
+  upstream_error: 'Anthropic側でエラーが出ました。もう一度「生成する」を押してください。',
+  network: '通信に失敗しました。ネットワークを確認してもう一度試してください。',
+  empty: '何も返ってきませんでした。表現を変えてもう一度試してください。',
+};
+
+function feedUpdate(text) {
+  const lines = text.split('\n');
+  feedHead.textContent = 'コードを書いています… ' + lines.length + '行';
+  feedCode.textContent = lines.slice(-6).map(l => l.length > 160 ? l.slice(0, 160) + '…' : l).join('\n');
+}
+function setBusy(on) {
+  wrap.classList.toggle('busy', on);
+  feedEl.hidden = !on;
+  stopBtn.hidden = !on;
+  goBtn.hidden = on;
+  promptEl.readOnly = on;
+  if (on) { feedHead.textContent = 'Claudeが構想を練っています…'; feedCode.textContent = ''; }
+}
+
+async function generate(mode) {
+  if (!apiKey) { keyBox.open = true; keyEl.focus(); setStatus('先にAPIキーを入れてください。', 'warn'); return; }
+  const text = promptEl.value.trim();
+  if (mode !== 'fix' && !text) { setStatus('どんなエフェクトか書いてください。', 'warn'); promptEl.focus(); return; }
+  const tier = (document.querySelector('input[name="tier"]:checked') || {}).value || 'default';
+  const title = mode === 'fix' ? current.name : (text.length > 22 ? text.slice(0, 22) + '…' : text);
+  const prompt = mode === 'fix' ? current.prompt : text;
+  const input = buildInput(mode, text);
+  clearErr(); setStatus('', '');
+  ctl = new AbortController();
+  setBusy(true); syncRefine();
+  try {
+    const res = await callClaude(input, { model: MODELS[tier] || MODELS.default, signal: ctl.signal, onText: feedUpdate });
+    const code = extractCode(res.text);
+    if (!code) throw { code: 'no_code' };
+    const fx = { kind: 'gen', name: title, prompt, code, src: 'function(canvas,raf,caf){\n' + code + '\n}' };
+    run(fx);
+    history.unshift(fx); if (history.length > 8) history.pop();
+    renderHistory();
+    setStatus(res.truncated
+      ? 'コードが途中で切れた可能性があります。動かない場合は短い依頼で作り直してください。'
+      : 'できました。続きは「今のエフェクトを手直しする」にチェックして頼めます。', res.truncated ? 'warn' : 'ok');
+  } catch (e) {
+    const c = e && e.code;
+    if (c === 'cancelled') setStatus('止めました。', '');
+    else if (c === 'no_code') setStatus('コードを読み取れませんでした。もう一度試してください。', 'warn');
+    else setStatus((ERR_COPY[c] || ('生成に失敗しました。(' + (c || 'unknown') + ')')) + (e && e.message && c !== 'bad_key' ? ' [' + String(e.message).slice(0, 160) + ']' : ''), 'err');
+  } finally {
+    ctl = null;
+    setBusy(false); syncRefine();
+  }
+}
+
+/* ---------- Save as a standalone HTML file ---------- */
+
+function saveHtml() {
+  if (!current) return;
+  const url = URL.createObjectURL(new Blob([buildDoc(current.src, current.name)], { type: 'text/html' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = 'effect.html';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  setStatus('effect.html を保存しました。ブラウザで開くとそのまま動きます。', 'ok');
+}
+
+/* ---------- API key ---------- */
+
+function syncKey(persist) {
+  apiKey = keyEl.value.trim();
+  goBtn.disabled = !apiKey;
+  keyState.textContent = apiKey ? '設定済み' : '未設定';
+  keyState.dataset.on = apiKey ? '1' : '';
+  if (!persist) return;
+  try {
+    if (rememberEl.checked && apiKey) localStorage.setItem(KEY_STORE, apiKey);
+    else localStorage.removeItem(KEY_STORE);
+  } catch (_) { /* storage may be blocked */ }
+}
+try { const k = localStorage.getItem(KEY_STORE); if (k) { keyEl.value = k; rememberEl.checked = true; } } catch (_) { /* ignore */ }
+syncKey(false);
+keyBox.open = !apiKey;
+keyEl.addEventListener('input', () => syncKey(true));
+rememberEl.addEventListener('change', () => syncKey(true));
+clearKeyBtn.addEventListener('click', () => { keyEl.value = ''; rememberEl.checked = false; syncKey(true); keyBox.open = true; keyEl.focus(); });
+
+/* ---------- UI wiring ---------- */
+
+function chip(label, onClick, key) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'chip'; b.textContent = label;
+  if (key) { b.dataset.key = key; b.setAttribute('aria-pressed', 'false'); }
+  b.addEventListener('click', onClick);
+  return b;
+}
+function renderHistory() {
+  histRow.textContent = '';
+  history.forEach(h => histRow.appendChild(chip(h.name, () => { run(h); setStatus('', ''); })));
+  histBox.hidden = history.length === 0;
+}
+
+PRESETS.forEach(p => presetRow.appendChild(chip(p.name, () => {
+  run({ kind: 'preset', key: p.key, name: p.name, src: p.fn.toString() });
+  setStatus('', '');
+}, p.key)));
+EXAMPLES.forEach(ex => exampleRow.appendChild(chip(ex[0], () => {
+  if (promptEl.readOnly) return;
+  refineEl.checked = false; updatePlaceholder();
+  promptEl.value = ex[1]; promptEl.focus();
+})));
+
+goBtn.addEventListener('click', () => generate(refineEl.checked && current && current.kind === 'gen' ? 'refine' : 'new'));
+stopBtn.addEventListener('click', () => { if (ctl) ctl.abort(); });
+fixBtn.addEventListener('click', () => generate('fix'));
+refineEl.addEventListener('change', updatePlaceholder);
+promptEl.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !goBtn.disabled && !goBtn.hidden) { e.preventDefault(); goBtn.click(); }
+});
+replayBtn.addEventListener('click', () => { if (current) run(current); });
+fsBtn.addEventListener('click', () => {
+  if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return; }
+  const p = wrap.requestFullscreen ? wrap.requestFullscreen() : null;
+  if (p && p.catch) p.catch(() => setStatus('この画面では全画面にできません。', 'warn'));
+  else if (!p) setStatus('この画面では全画面にできません。', 'warn');
+});
+saveBtn.addEventListener('click', saveHtml);
+
+run({ kind: 'preset', key: 'aurora', name: 'オーロラ', src: aurora.toString() });
+})();
+
+</script>
+</body>
+</html>
